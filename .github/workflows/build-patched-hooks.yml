@@ -1,5 +1,5 @@
 
-name: Build Patched Hooks 4.3.2
+name: Build Reloaded.Hooks 4.3.2 with PR 32
 
 on:
   workflow_dispatch:
@@ -9,11 +9,6 @@ jobs:
     runs-on: windows-2022
 
     steps:
-      - name: Checkout shared library
-        uses: actions/checkout@v4
-        with:
-          path: shared
-
       - name: Checkout Reloaded.Hooks 4.3.2
         uses: actions/checkout@v4
         with:
@@ -50,58 +45,28 @@ jobs:
 
           git -C Reloaded.Hooks diff
 
-      - name: Reference patched library
+      - name: Build patched Hooks DLL
         shell: pwsh
         run: |
-          $project = "shared/Reloaded.Hooks.ReloadedII/Reloaded.Hooks.ReloadedII.csproj"
+          dotnet build `
+            Reloaded.Hooks/source/Reloaded.Hooks/Reloaded.Hooks.csproj `
+            -c Release `
+            -f net7.0 `
+            -p:GeneratePackageOnBuild=false
 
-          $old = '<PackageReference Include="Reloaded.Hooks" Version="4.3.2" />'
-          $new = '<ProjectReference Include="..\..\Reloaded.Hooks\source\Reloaded.Hooks\Reloaded.Hooks.csproj" />'
-
-          $content = Get-Content $project -Raw
-
-          if (-not $content.Contains($old)) {
-            throw "Could not find original package reference"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Build failed"
           }
 
-          $content.Replace($old, $new) | Set-Content $project
+          New-Item -ItemType Directory -Force patched-hooks
 
-      - name: Build patched shared library
-        shell: pwsh
-        run: |
-          $env:RELOADEDIIMODS = "$PWD/build"
-          $project = "shared/Reloaded.Hooks.ReloadedII/Reloaded.Hooks.ReloadedII.csproj"
-          $output = "$PWD/patched-hooks"
+          Copy-Item `
+            Reloaded.Hooks/source/Reloaded.Hooks/bin/Release/net7.0/Reloaded.Hooks.dll `
+            patched-hooks/
 
-          foreach ($arch in @("x64", "x86")) {
-            dotnet publish $project `
-              -c Release `
-              -r "win-$arch" `
-              --self-contained false `
-              -p:RobustILLink=false `
-              -p:UseAppHost=false `
-              -o "$output/$arch"
-
-            if ($LASTEXITCODE -ne 0) {
-              throw "Build failed for $arch"
-            }
-
-            if (-not (Test-Path "$output/$arch/Reloaded.Hooks.dll")) {
-              throw "Patched DLL missing for $arch"
-            }
-          }
-
-          Copy-Item "$output/x64/ModConfig.json" "$output/ModConfig.json"
-          Copy-Item "$output/x64/Preview.png" "$output/Preview.png"
-
-          foreach ($arch in @("x64", "x86")) {
-            Remove-Item "$output/$arch/ModConfig.json"
-            Remove-Item "$output/$arch/Preview.png"
-          }
-
-      - name: Upload patched mod
+      - name: Upload patched DLL
         uses: actions/upload-artifact@v4
         with:
-          name: reloaded.sharedlib.hooks-4.3.2-pr32
+          name: Reloaded.Hooks-4.3.2-pr32
           path: patched-hooks/
           if-no-files-found: error
