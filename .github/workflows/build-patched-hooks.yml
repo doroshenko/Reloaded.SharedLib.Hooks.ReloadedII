@@ -17,8 +17,8 @@ jobs:
       - name: Checkout patched Reloaded.Hooks
         uses: actions/checkout@v4
         with:
-          repository: Delfayne/Reloaded.Hooks
-          ref: e31f9e7cd1b84882db5b99e088738d9b3e899a79
+          repository: Reloaded-Project/Reloaded.Hooks
+          ref: 304ccb84704c845fbafbe49d7f23ee8bc37f20d8
           path: Reloaded.Hooks
 
       - name: Install .NET SDK
