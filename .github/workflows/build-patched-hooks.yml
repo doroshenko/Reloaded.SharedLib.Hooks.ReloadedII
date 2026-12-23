@@ -1,5 +1,5 @@
 
-name: Build Patched Hooks
+name: Build Patched Hooks 4.3.2
 
 on:
   workflow_dispatch:
@@ -14,17 +14,41 @@ jobs:
         with:
           path: shared
 
-      - name: Checkout patched Reloaded.Hooks
+      - name: Checkout Reloaded.Hooks 4.3.2
         uses: actions/checkout@v4
         with:
           repository: Reloaded-Project/Reloaded.Hooks
-          ref: 304ccb84704c845fbafbe49d7f23ee8bc37f20d8
+          ref: "4.3.2"
           path: Reloaded.Hooks
 
       - name: Install .NET SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 7.0.x
+          dotnet-version: 7.0.410
+
+      - name: Pin .NET SDK
+        shell: pwsh
+        run: |
+          '{"sdk":{"version":"7.0.410"}}' | Set-Content global.json
+          dotnet --version
+
+      - name: Backport PR 32
+        shell: pwsh
+        run: |
+          $file = "Reloaded.Hooks/source/Reloaded.Hooks/Tools/Utilities.cs"
+
+          $old = 'FindOrCreateBufferInRange(IntPtr.Size, 1, UInt32.MaxValue)'
+          $new = 'FindOrCreateBufferInRange(IntPtr.Size, 1, is64bit ? (nuint)Int32.MaxValue : UInt32.MaxValue)'
+
+          $content = Get-Content $file -Raw
+
+          if ([regex]::Matches($content, [regex]::Escape($old)).Count -ne 2) {
+            throw "Expected exactly two matching allocation calls"
+          }
+
+          $content.Replace($old, $new) | Set-Content $file
+
+          git -C Reloaded.Hooks diff
 
       - name: Reference patched library
         shell: pwsh
@@ -35,6 +59,7 @@ jobs:
           $new = '<ProjectReference Include="..\..\Reloaded.Hooks\source\Reloaded.Hooks\Reloaded.Hooks.csproj" />'
 
           $content = Get-Content $project -Raw
+
           if (-not $content.Contains($old)) {
             throw "Could not find original package reference"
           }
@@ -60,6 +85,10 @@ jobs:
             if ($LASTEXITCODE -ne 0) {
               throw "Build failed for $arch"
             }
+
+            if (-not (Test-Path "$output/$arch/Reloaded.Hooks.dll")) {
+              throw "Patched DLL missing for $arch"
+            }
           }
 
           Copy-Item "$output/x64/ModConfig.json" "$output/ModConfig.json"
@@ -73,5 +102,6 @@ jobs:
       - name: Upload patched mod
         uses: actions/upload-artifact@v4
         with:
-          name: reloaded.sharedlib.hooks-patched
+          name: reloaded.sharedlib.hooks-4.3.2-pr32
           path: patched-hooks/
+          if-no-files-found: error
