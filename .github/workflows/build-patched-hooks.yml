@@ -1,0 +1,77 @@
+
+name: Build Patched Hooks
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout shared library
+        uses: actions/checkout@v4
+        with:
+          path: shared
+
+      - name: Checkout patched Reloaded.Hooks
+        uses: actions/checkout@v4
+        with:
+          repository: Delfayne/Reloaded.Hooks
+          ref: e31f9e7cd1b84882db5b99e088738d9b3e899a79
+          path: Reloaded.Hooks
+
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 7.0.x
+
+      - name: Reference patched library
+        shell: pwsh
+        run: |
+          $project = "shared/Reloaded.Hooks.ReloadedII/Reloaded.Hooks.ReloadedII.csproj"
+
+          $old = '<PackageReference Include="Reloaded.Hooks" Version="4.3.2" />'
+          $new = '<ProjectReference Include="..\..\Reloaded.Hooks\source\Reloaded.Hooks\Reloaded.Hooks.csproj" />'
+
+          $content = Get-Content $project -Raw
+          if (-not $content.Contains($old)) {
+            throw "Could not find original package reference"
+          }
+
+          $content.Replace($old, $new) | Set-Content $project
+
+      - name: Build patched shared library
+        shell: pwsh
+        run: |
+          $env:RELOADEDIIMODS = "$PWD/build"
+          $project = "shared/Reloaded.Hooks.ReloadedII/Reloaded.Hooks.ReloadedII.csproj"
+          $output = "$PWD/patched-hooks"
+
+          foreach ($arch in @("x64", "x86")) {
+            dotnet publish $project `
+              -c Release `
+              -r "win-$arch" `
+              --self-contained false `
+              -p:RobustILLink=false `
+              -p:UseAppHost=false `
+              -o "$output/$arch"
+
+            if ($LASTEXITCODE -ne 0) {
+              throw "Build failed for $arch"
+            }
+          }
+
+          Copy-Item "$output/x64/ModConfig.json" "$output/ModConfig.json"
+          Copy-Item "$output/x64/Preview.png" "$output/Preview.png"
+
+          foreach ($arch in @("x64", "x86")) {
+            Remove-Item "$output/$arch/ModConfig.json"
+            Remove-Item "$output/$arch/Preview.png"
+          }
+
+      - name: Upload patched mod
+        uses: actions/upload-artifact@v4
+        with:
+          name: reloaded.sharedlib.hooks-patched
+          path: patched-hooks/
